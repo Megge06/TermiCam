@@ -9,7 +9,7 @@
   <a href="https://github.com/Megge06/TermiCam/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/license-GPLv3-a4326b" alt="License GPLv3">
   </a>
-  <img src="https://img.shields.io/badge/Go-1.26.5-00ADD8?logo=go&logoColor=white" alt="Go Version">
+  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white" alt="Go Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-00f5d4?logo=gnubash&logoColor=black" alt="Platforms Supported">
   <img src="https://img.shields.io/badge/dependency-FFmpeg-FF007F?logo=ffmpeg&logoColor=white" alt="FFmpeg Required">
   </a>
