@@ -28,6 +28,7 @@ case "$target_os" in
         ;;
     darwin)
         input=avfoundation
+        configure_flags+=(--enable-avfoundation)
         export MACOSX_DEPLOYMENT_TARGET=12.0
         ;;
     windows)
@@ -68,13 +69,34 @@ if ! ./configure "${configure_flags[@]}" --enable-indev="$input"; then
     if [[ -f ffbuild/config.log ]]; then tail -n 100 ffbuild/config.log >&2; fi
     exit 1
 fi
+input_symbol=$(printf '%s' "$input" | tr '[:lower:]' '[:upper:]')
+if ! grep -Fx "CONFIG_${input_symbol}_INDEV=yes" ffbuild/config.mak >/dev/null; then
+    echo "FFmpeg configure did not enable the $input camera input." >&2
+    exit 1
+fi
 make -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" "$ffmpeg"
 
-./"$ffmpeg" -hide_banner -demuxers | grep -E "(^|[ ,])$input([ ,]|$)" >/dev/null
-./"$ffmpeg" -L 2>/dev/null | grep -F 'GNU Lesser General Public License' >/dev/null
+echo "Checking FFmpeg camera input: $input"
+if ! ./"$ffmpeg" -hide_banner -demuxers | grep -E "(^|[ ,])$input([ ,]|$)" >/dev/null; then
+    echo "The built FFmpeg does not list the $input camera input." >&2
+    exit 1
+fi
+
+echo "Checking FFmpeg license"
+license_text=$(./"$ffmpeg" -hide_banner -L)
+if [[ "$license_text" != *"GNU Lesser General Public"* || "$license_text" != *"version 2.1 of the License"* ]]; then
+    printf 'Expected FFmpeg to report LGPL 2.1 or later. Got:\n%s\n' "$license_text" >&2
+    exit 1
+fi
+
+echo "Checking FFmpeg RGB24 frame output"
 ./"$ffmpeg" -v error -f lavfi -i testsrc=size=32x32 -vf scale=16:16 \
     -frames:v 1 -pix_fmt rgb24 -f rawvideo "$build_dir/frame.rgb"
-test "$(wc -c < "$build_dir/frame.rgb")" -eq 768
+frame_bytes=$(wc -c < "$build_dir/frame.rgb")
+if [[ "$frame_bytes" -ne 768 ]]; then
+    echo "Expected a 768-byte RGB24 frame. Got $frame_bytes bytes." >&2
+    exit 1
+fi
 
 mkdir -p "$bundle_dir" "$source_dir"
 install -m 755 "$ffmpeg" "$bundle_dir/$ffmpeg"
