@@ -15,7 +15,12 @@ import (
 var avFoundationDeviceIDRegex = regexp.MustCompile(`^\d+$`)
 
 func ListDevices() ([]Device, error) {
-	out, err := exec.Command("ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "").CombinedOutput()
+	path, err := ffmpegPath()
+	if err != nil {
+		return nil, err
+	}
+	// #nosec G204 -- Uses the bundled executable or PATH with fixed arguments.
+	out, err := exec.Command(path, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "").CombinedOutput()
 	devices := parseAVFoundationDevices(string(out))
 	if len(devices) > 0 {
 		return devices, nil
@@ -33,13 +38,17 @@ func GetDeviceResolution(device Device) (int, int, error) {
 		return 640, 480, fmt.Errorf("unsafe avfoundation device id rejected: %q", device.ID)
 	}
 
+	path, err := ffmpegPath()
+	if err != nil {
+		return 640, 480, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	// #nosec G204 -- Sanitized above using regex validation.
 	out, err := exec.CommandContext(
 		ctx,
-		"ffmpeg",
+		path,
 		"-hide_banner",
 		"-nostdin",
 		"-f", "avfoundation",
@@ -70,6 +79,10 @@ func GetDeviceFramerate(device Device, captureWidth, captureHeight, targetFPS in
 		return 30, fmt.Errorf("unsafe avfoundation device id rejected: %q", device.ID)
 	}
 
+	path, err := ffmpegPath()
+	if err != nil {
+		return 30, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -77,7 +90,7 @@ func GetDeviceFramerate(device Device, captureWidth, captureHeight, targetFPS in
 	// #nosec G204 -- Sanitized above using regex validation.
 	out, err := exec.CommandContext(
 		ctx,
-		"ffmpeg",
+		path,
 		"-hide_banner",
 		"-nostdin",
 		"-f", "avfoundation",

@@ -5,6 +5,7 @@
 /termicam
 /bin/
 /dist/
+/release-assets/
 
 # Platform-specific executable extensions
 *.exe

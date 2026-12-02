@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -72,11 +75,43 @@ func (b *stderrBuffer) String() string {
 	return strings.TrimSpace(string(b.data))
 }
 
+func ffmpegPath() (string, error) {
+	executable, _ := os.Executable()
+	return findFFmpeg(executable)
+}
+
+func findFFmpeg(executable string) (string, error) {
+	name := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+
+	if executable != "" {
+		if resolved, err := filepath.EvalSymlinks(executable); err == nil {
+			executable = resolved
+		}
+		bundled := filepath.Join(filepath.Dir(executable), "libexec", "termicam", name)
+		if path, err := exec.LookPath(bundled); err == nil {
+			return path, nil
+		}
+	}
+
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("FFmpeg unavailable: keep the bundled libexec directory beside TermiCam or install FFmpeg on PATH: %w", err)
+	}
+	return path, nil
+}
+
 func newSession(width, height int, args []string) (*Session, error) {
+	path, err := ffmpegPath()
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 
-	// #nosec G204 -- Safe. The args array is constructed entirely inside internal platform-specific files using static system parameters.
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	// #nosec G204 -- The executable comes from the release directory or PATH, and arguments are constructed by the platform backend.
+	cmd := exec.CommandContext(ctx, path, args...)
 	stderr := newStderrBuffer(8192)
 	cmd.Stderr = stderr
 

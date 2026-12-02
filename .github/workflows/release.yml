@@ -4,14 +4,122 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  ffmpeg:
+    name: FFmpeg (${{ matrix.os }} ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-24.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - os: darwin
+            arch: amd64
+            runner: macos-15-intel
+          - os: darwin
+            arch: arm64
+            runner: macos-15
+          - os: windows
+            arch: amd64
+            runner: windows-2025
+            msystem: CLANG64
+            package-prefix: mingw-w64-clang-x86_64
+            extra-packages: mingw-w64-clang-x86_64-nasm
+          - os: windows
+            arch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            package-prefix: mingw-w64-clang-aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET_OS: ${{ matrix.os }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build on Linux
+        if: matrix.os == 'linux'
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e TARGET_ARCH alpine:3.23 sh -ec '
+            apk add --no-cache bash build-base curl linux-headers xz
+            if [ "$TARGET_ARCH" = amd64 ]; then apk add --no-cache nasm; fi
+            bash scripts/build-ffmpeg.sh linux "$TARGET_ARCH"
+            bundle="release-assets/ffmpeg/linux-$TARGET_ARCH/libexec/termicam"
+            musl_version=$(apk info -v musl | sed -n "s/^musl-\(.*\)-r[0-9]*$/\1/p")
+            test -n "$musl_version"
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://musl.libc.org/releases/musl-$musl_version.tar.gz" -o /tmp/musl.tar.gz
+            tar -xzOf /tmp/musl.tar.gz "musl-$musl_version/COPYRIGHT" > "$bundle/Musl-COPYRIGHT.txt"
+            apk info -v musl gcc >> "$bundle/FFmpeg-build.txt"
+          '
+
+      - name: Build on macOS
+        if: matrix.os == 'darwin'
+        run: |
+          if [ "$TARGET_ARCH" = amd64 ]; then brew install nasm; fi
+          bash scripts/build-ffmpeg.sh darwin "$TARGET_ARCH"
+
+      - name: Set up MSYS2
+        if: matrix.os == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            make curl diffutils
+            ${{ matrix.package-prefix }}-clang
+            ${{ matrix.package-prefix }}-llvm-tools
+            ${{ matrix.package-prefix }}-compiler-rt
+            ${{ matrix.package-prefix }}-libc++
+            ${{ matrix.package-prefix }}-libunwind
+            ${{ matrix.package-prefix }}-winpthreads
+            ${{ matrix.extra-packages }}
+
+      - name: Build on Windows
+        if: matrix.os == 'windows'
+        shell: msys2 {0}
+        run: bash scripts/build-ffmpeg.sh windows "$TARGET_ARCH"
+
+      - name: Verify Windows binary outside MSYS2
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          & "./release-assets/ffmpeg/$env:TARGET/libexec/termicam/ffmpeg.exe" -version
+          exit $LASTEXITCODE
+
+      - name: Pack FFmpeg files
+        shell: bash
+        run: tar -cf "release-assets/$TARGET.tar" -C release-assets/ffmpeg "$TARGET"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-build-${{ matrix.os }}-${{ matrix.arch }}
+          path: release-assets/${{ matrix.os }}-${{ matrix.arch }}.tar
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        with:
+          name: ffmpeg-upstream-source
+          path: release-assets/ffmpeg-source/ffmpeg-*.tar.xz
+          if-no-files-found: error
+
   goreleaser:
     name: Build & Publish Release
+    needs: ffmpeg
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
@@ -24,11 +132,48 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ffmpeg-build-*
+          path: release-assets/downloads
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-upstream-source
+          path: release-assets/ffmpeg-source
+
+      - name: Stage FFmpeg binaries and corresponding source
+        run: |
+          mkdir -p release-assets/ffmpeg
+          for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
+            tar -xf "release-assets/downloads/$target.tar" -C release-assets/ffmpeg
+            binary=ffmpeg
+            if [[ "$target" == windows-* ]]; then binary=ffmpeg.exe; fi
+            test -s "release-assets/ffmpeg/$target/libexec/termicam/$binary"
+            test -s "release-assets/ffmpeg/$target/libexec/termicam/FFmpeg-COPYING.LGPLv2.1"
+            test -s "release-assets/ffmpeg/$target/libexec/termicam/FFmpeg-LICENSE.md"
+            test -s "release-assets/ffmpeg/$target/libexec/termicam/FFmpeg-build.txt"
+          done
+          tar -czf release-assets/ffmpeg-source.tar.gz scripts/build-ffmpeg.sh .github/workflows/release.yml \
+            release-assets/ffmpeg-source
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean ${{ github.event_name == 'workflow_dispatch' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: termicam-release-snapshot
+          path: |
+            dist/termicam_*.tar.gz
+            dist/termicam_*.zip
+            dist/checksums.txt
+            release-assets/ffmpeg-source.tar.gz
+          if-no-files-found: error

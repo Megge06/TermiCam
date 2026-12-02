@@ -11,7 +11,7 @@
   </a>
   <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white" alt="Go Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-00f5d4?logo=gnubash&logoColor=black" alt="Platforms Supported">
-  <img src="https://img.shields.io/badge/dependency-FFmpeg-FF007F?logo=ffmpeg&logoColor=white" alt="FFmpeg Required">
+  <img src="https://img.shields.io/badge/releases-FFmpeg%20Included-FF007F?logo=ffmpeg&logoColor=white" alt="FFmpeg Included in Releases">
   </a>
 </p>
 
@@ -27,13 +27,13 @@ TermiCam supports both real and virtual camera inputs, as well as lightweight se
 
 ## Requirements
 
-- **Go** to build the app.
-- **FFmpeg** for camera capture. `ffmpeg` must be available in your `PATH`.
 - A terminal with enough space to render the camera view.
+- **Go** to build the app from source.
+- **FFmpeg** on your `PATH` for live capture from a source build or `go install`. The GitHub release archives include FFmpeg.
 
 Platform-specific requirements:
 
-- **Linux:** install `v4l2-ctl` from `v4l-utils`.
+- **Linux:** the user running TermiCam needs access to the camera's `/dev/video*` device.
 - **macOS:** grant camera permission to the terminal app you use to run TermiCam.
 - **Windows:** use an FFmpeg build with DirectShow support. Most common Windows FFmpeg builds include this.
 
@@ -45,33 +45,34 @@ Platform-specific requirements:
 
 If you do not have Go installed, you can download a pre-compiled binary for your operating system and architecture directly from the [GitHub Releases](https://github.com/Megge06/TermiCam/releases) page.
 
-> [!WARNING]
-> `FFmpeg` and `v4l2-ctl` is still needed when running the binaries, it is not compiled into the binaries.
+Keep the extracted `libexec` directory alongside `termicam` or `termicam.exe`. TermiCam uses the bundled FFmpeg first and falls back to one on `PATH`. See [third-party notices](NOTICE.md) for the FFmpeg license and corresponding source.
 
 #### Linux & macOS
 
 1. Download the archive for your system (e.g., `termicam_Darwin_x86_64.tar.gz` or `termicam_Linux_arm64.tar.gz`).
-2. Extract the archive and make the binary executable:
+2. Extract the archive and run TermiCam.
 
    ```sh
-   tar -xzf termicam_*.tar.gz
-   chmod +x termicam
+   mkdir -p termicam-release
+   tar -xzf termicam_*.tar.gz -C termicam-release
+   ./termicam-release/termicam
    ```
 
-3. (Optional) Move it to your local path to run it from anywhere:
+3. Optionally add a symlink to a directory on your `PATH`.
    ```sh
-   sudo mv termicam /usr/local/bin/
+   mkdir -p "$HOME/.local/bin"
+   ln -s "$PWD/termicam-release/termicam" "$HOME/.local/bin/termicam"
    ```
 
 > [!TIP]
 > **macOS Users:** Because the binary is not signed/notarized by Apple, you may see a "Developer Cannot Be Verified" warning on the first run. To allow execution, you can run:
-> `xattr -d com.apple.quarantine termicam`
+> `xattr -dr com.apple.quarantine termicam-release`
 
 #### Windows
 
 1. Download the `.zip` archive for your architecture (e.g., `termicam_Windows_x86_64.zip`).
 2. Extract the folder.
-3. Run `termicam.exe` from PowerShell or Command Prompt, or add the folder to your System Environment variables (`PATH`) to run it globally.
+3. Run `.\termicam.exe` from PowerShell or Command Prompt in the extracted folder. To run it from elsewhere, add the folder to your `PATH`.
 
 ### Via Go
 
@@ -125,7 +126,7 @@ go build -o termicam.exe ./cmd/termicam
 
 ---
 
-## Installing Platform Dependencies
+## Installing FFmpeg for Source Builds
 
 ### macOS
 
@@ -141,31 +142,25 @@ If camera access was previously denied, update it in **System Settings > Privacy
 
 ### Linux
 
-Install FFmpeg and `v4l-utils`.
+Install FFmpeg.
 
 Debian or Ubuntu:
 
 ```sh
 sudo apt update
-sudo apt install ffmpeg v4l-utils
+sudo apt install ffmpeg
 ```
 
 Fedora:
 
 ```sh
-sudo dnf install ffmpeg v4l-utils
+sudo dnf install ffmpeg
 ```
 
 Arch Linux:
 
 ```sh
-sudo pacman -S ffmpeg v4l-utils
-```
-
-Confirm that cameras are visible:
-
-```sh
-v4l2-ctl --list-devices
+sudo pacman -S ffmpeg
 ```
 
 ### Windows
@@ -261,6 +256,18 @@ If you want to use your live ASCII feed as a system webcam for video calls or ot
 
 ## Development Commands
 
+Run all Go tests from the repository root.
+
+```sh
+go test ./...
+```
+
+Run just the FFmpeg discovery test. It checks bundled FFmpeg discovery and the fallback to `PATH` using temporary files.
+
+```sh
+go test -v ./internal/video -run '^TestFindFFmpeg$'
+```
+
 Run linting:
 
 ```sh
@@ -279,13 +286,15 @@ Build for the current platform:
 go build -o termicam ./cmd/termicam
 ```
 
+To test the release layout across all six targets, run the **Release** workflow manually in GitHub Actions. It builds a snapshot and uploads the archives and FFmpeg source package as an artifact.
+
 ---
 
 ## Troubleshooting
 
 ### `ffmpeg` Not Found
 
-Make sure FFmpeg is installed and available in your `PATH`:
+For a GitHub release, check that the extracted `libexec/termicam` directory is next to the executable. For a source build, check that FFmpeg is available on your `PATH`.
 
 ```sh
 ffmpeg -version
@@ -298,7 +307,7 @@ Check that your operating system can see the camera first.
 Linux:
 
 ```sh
-v4l2-ctl --list-devices
+ls -l /dev/video*
 ```
 
 macOS:

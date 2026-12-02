@@ -13,7 +13,12 @@ import (
 )
 
 func ListDevices() ([]Device, error) {
-	out, err := exec.Command("ffmpeg", "-hide_banner", "-f", "dshow", "-list_devices", "true", "-i", "dummy").CombinedOutput()
+	path, err := ffmpegPath()
+	if err != nil {
+		return nil, err
+	}
+	// #nosec G204 -- Uses the bundled executable or PATH with fixed arguments.
+	out, err := exec.Command(path, "-hide_banner", "-f", "dshow", "-list_devices", "true", "-i", "dummy").CombinedOutput()
 	devices := parseDirectShowDevices(string(out))
 	if len(devices) > 0 {
 		return devices, nil
@@ -31,12 +36,17 @@ func GetDeviceResolution(device Device) (int, int, error) {
 		return 640, 480, fmt.Errorf("empty video device id")
 	}
 
+	path, err := ffmpegPath()
+	if err != nil {
+		return 640, 480, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	// #nosec G204 -- Uses the bundled executable or PATH and passes the device ID as one argument.
 	out, err := exec.CommandContext(
 		ctx,
-		"ffmpeg",
+		path,
 		"-hide_banner",
 		"-nostdin",
 		"-f", "dshow",
@@ -64,12 +74,17 @@ func GetDeviceFramerate(device Device, captureWidth, captureHeight, targetFPS in
 		return 30, fmt.Errorf("empty video device id")
 	}
 
+	path, err := ffmpegPath()
+	if err != nil {
+		return 30, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	// #nosec G204 -- Uses the bundled executable or PATH and passes the device ID as one argument.
 	out, err := exec.CommandContext(
 		ctx,
-		"ffmpeg",
+		path,
 		"-hide_banner",
 		"-nostdin",
 		"-f", "dshow",
