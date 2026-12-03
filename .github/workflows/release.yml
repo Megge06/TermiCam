@@ -106,14 +106,14 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ffmpeg-build-${{ matrix.os }}-${{ matrix.arch }}
+          name: build-${{ matrix.os }}-${{ matrix.arch }}
           path: release-assets/${{ matrix.os }}-${{ matrix.arch }}.tar
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'linux' && matrix.arch == 'amd64'
         with:
-          name: ffmpeg-upstream-source
+          name: upstream-source
           path: release-assets/ffmpeg-source/ffmpeg-*.tar.xz
           if-no-files-found: error
 
@@ -137,13 +137,13 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: ffmpeg-build-*
+          pattern: build-*
           path: release-assets/downloads
           merge-multiple: true
 
       - uses: actions/download-artifact@v8
         with:
-          name: ffmpeg-upstream-source
+          name: upstream-source
           path: release-assets/ffmpeg-source
 
       - name: Stage FFmpeg binaries and corresponding source
@@ -178,5 +178,4 @@ jobs:
             dist/termicam_*.tar.gz
             dist/termicam_*.zip
             dist/checksums.txt
-            release-assets/ffmpeg-source.tar.gz
           if-no-files-found: error

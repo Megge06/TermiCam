@@ -35,6 +35,9 @@ archives:
       - src: "release-assets/ffmpeg/{{ .Os }}-{{ .Arch }}/libexec/termicam/*"
         dst: libexec/termicam
         strip_parent: true
+      - src: release-assets/ffmpeg-source.tar.gz
+        dst: libexec/termicam
+        strip_parent: true
 
     format_overrides:
       - goos: windows
@@ -42,17 +45,13 @@ archives:
           - zip
 checksum:
   name_template: "checksums.txt"
-  extra_files:
-    - glob: release-assets/ffmpeg-source.tar.gz
 
 release:
   draft: true
   replace_existing_draft: true
-  extra_files:
-    - glob: release-assets/ffmpeg-source.tar.gz
   footer: |
     The release archives include FFmpeg under LGPL 2.1 or later.
-    Its corresponding source and build recipe are in the `ffmpeg-source.tar.gz` release asset.
+    Its corresponding source and build recipe are in `libexec/termicam/ffmpeg-source.tar.gz` inside each archive.
 
 changelog:
   use: github-native

@@ -286,7 +286,7 @@ Build for the current platform:
 go build -o termicam ./cmd/termicam
 ```
 
-To test the release layout across all six targets, run the **Release** workflow manually in GitHub Actions. It builds a snapshot and uploads the archives and FFmpeg source package as an artifact.
+To test the release layout across all six targets, run the **Release** workflow manually in GitHub Actions. Its `termicam-release-snapshot` artifact contains the six release archives and `checksums.txt`.
 
 ---
 
