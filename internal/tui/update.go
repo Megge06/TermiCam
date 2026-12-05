@@ -9,7 +9,9 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/Megge06/TermiCam/internal/ascii"
 	"github.com/Megge06/TermiCam/internal/video"
+	"github.com/charmbracelet/colorprofile"
 )
 
 type playbackTickMsg struct{}
@@ -42,6 +44,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, playbackTickCmd(m.fps)
 		}
+
+	case tea.ColorProfileMsg:
+		m.colorDepth = colorDepthFor(msg.Profile)
 
 	case tea.WindowSizeMsg:
 		m.termWidth = msg.Width
@@ -91,13 +96,13 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "enter":
 				// Confirm the change
 				switch m.cursor {
-				case 2:
+				case settingPalette:
 					val := m.textInput.Value()
 					if val != "" {
 						m.customPalette = val
 						m.persistCurrentSettings()
 					}
-				case 4:
+				case settingFPS:
 					val := strings.TrimSpace(m.textInput.Value())
 					if parsed, err := strconv.Atoi(val); err == nil && parsed > 0 {
 						m.fps = parsed
@@ -106,7 +111,7 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 						// Fallback if the entered value is invalid
 						m.textInput.SetValue(strconv.Itoa(m.fps))
 					}
-				case 5:
+				case settingRatio:
 					val := strings.TrimSpace(m.textInput.Value())
 					if parsed, err := strconv.ParseFloat(val, 64); err == nil && parsed > 0 {
 						m.ratio = parsed
@@ -136,16 +141,22 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursor--
 			}
 		case "down", "j":
-			// There are 6 items (0: Color, 1: Palette Mode, 2: Palette, 3: Mirror, 4: FPS, 5: Aspect Ratio, 6: Proceed)
-			if m.cursor < 6 {
+			if m.cursor < settingProceed {
 				m.cursor++
 			}
 		case "space", "left", "right":
+			step := 1
+			if msg.String() == "left" {
+				step = -1
+			}
 			switch m.cursor {
-			case 0:
-				m.color = !m.color
+			case settingRenderMode:
+				m.renderMode = ascii.RenderMode(cycle(int(m.renderMode), step, int(ascii.NumRenderModes)))
 				m.persistCurrentSettings()
-			case 1:
+			case settingColorStyle:
+				m.colorStyle = ascii.ColorStyle(cycle(int(m.colorStyle), step, int(ascii.NumColorStyles)))
+				m.persistCurrentSettings()
+			case settingPaletteMode:
 				if msg.String() == "left" {
 					switch m.paletteMode {
 					case "detailed":
@@ -166,7 +177,7 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				m.persistCurrentSettings()
-			case 2:
+			case settingPalette:
 				if m.paletteMode == "custom" {
 					m.inputActive = true
 					m.textInput.CharLimit = 100
@@ -175,10 +186,13 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.textInput.Focus()
 					return m, textinput.Blink
 				}
-			case 3:
+			case settingDither:
+				m.dither = !m.dither
+				m.persistCurrentSettings()
+			case settingMirror:
 				m.mirror = !m.mirror
 				m.persistCurrentSettings()
-			case 4:
+			case settingFPS:
 				// Activate input on Space
 				m.inputActive = true
 				m.textInput.CharLimit = 3
@@ -186,14 +200,14 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.textInput.SetValue(strconv.Itoa(m.fps))
 				m.textInput.Focus()
 				return m, textinput.Blink
-			case 5:
+			case settingRatio:
 				m.inputActive = true
 				m.textInput.CharLimit = 6
 				m.textInput.SetWidth(6)
 				m.textInput.SetValue(fmt.Sprintf("%.2f", m.ratio))
 				m.textInput.Focus()
 				return m, textinput.Blink
-			case 6:
+			case settingProceed:
 				m.persistCurrentSettings()
 				m.screen = screenSelect
 				m.cursor = 0
@@ -378,6 +392,37 @@ func (m Model) updateCamera(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 }
 
+// Settings menu rows, in display order
+const (
+	settingRenderMode = iota
+	settingColorStyle
+	settingPaletteMode
+	settingPalette
+	settingDither
+	settingMirror
+	settingFPS
+	settingRatio
+	settingProceed
+)
+
+// cycle steps i by step within [0, n), wrapping around
+func cycle(i, step, n int) int {
+	return ((i+step)%n + n) % n
+}
+
+func colorDepthFor(p colorprofile.Profile) ascii.ColorDepth {
+	switch p {
+	case colorprofile.TrueColor:
+		return ascii.DepthTrueColor
+	case colorprofile.ANSI256:
+		return ascii.Depth256
+	case colorprofile.ANSI:
+		return ascii.Depth16
+	default:
+		return ascii.DepthNone
+	}
+}
+
 // Read a frame from the video session and update the buffers
 func readFrameCmd(s *video.Session, buf []byte) tea.Cmd {
 	return func() tea.Msg {
@@ -402,7 +447,10 @@ func playbackTickCmd(fps int) tea.Cmd {
 // persistCurrentSettings saves the current settings to disk
 func (m Model) persistCurrentSettings() {
 	settings := PersistedSettings{
-		Color:         m.color,
+		RenderMode:    m.renderMode.String(),
+		ColorStyle:    m.colorStyle.String(),
+		Color:         m.colorStyle != ascii.ColorOff,
+		Dither:        m.dither,
 		PaletteMode:   m.paletteMode,
 		CustomPalette: m.customPalette,
 		Mirror:        m.mirror,

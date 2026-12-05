@@ -38,7 +38,11 @@ type Model struct {
 	backBuffer    []byte
 	videoWidth    int
 	videoHeight   int
-	color         bool
+	renderMode    ascii.RenderMode
+	colorStyle    ascii.ColorStyle
+	colorDepth    ascii.ColorDepth
+	dither        bool
+	renderer      *ascii.Renderer
 	paletteMode   string
 	customPalette string
 	fps           int
@@ -133,7 +137,11 @@ func InitialModel() Model {
 		selected:      -1,
 		loading:       true,
 		hideUI:        false,
-		color:         saved.Color,
+		renderMode:    parseRenderMode(saved.RenderMode),
+		colorStyle:    parseColorStyle(saved.ColorStyle),
+		colorDepth:    ascii.DepthTrueColor,
+		dither:        saved.Dither,
+		renderer:      ascii.NewRenderer(),
 		paletteMode:   saved.PaletteMode,
 		customPalette: saved.CustomPalette,
 		mirror:        saved.Mirror,
@@ -189,6 +197,16 @@ func (m Model) getPalette() string {
 	}
 }
 
+func parseRenderMode(s string) ascii.RenderMode {
+	mode, _ := ascii.ParseRenderMode(s)
+	return mode
+}
+
+func parseColorStyle(s string) ascii.ColorStyle {
+	style, _ := ascii.ParseColorStyle(s)
+	return style
+}
+
 // Put atop recorded file to identify metadata
 type fileHeader struct {
 	Magic    [4]byte
@@ -229,7 +247,7 @@ func (m *Model) startRecording(path string) error {
 		Width:    int32(m.videoWidth),  // #nosec G115 -- Safe. Dimensions are small terminal resolutions
 		Height:   int32(m.videoHeight), // #nosec G115 -- Safe. Dimensions are small terminal resolutions
 		FPS:      int32(m.fps),         // #nosec G115 -- Safe. Target FPS is validated and low
-		Color:    boolToByte(m.color),
+		Color:    byte(m.colorStyle),   // #nosec G115 -- Safe. Small enum; 0 = off and 1 = foreground, so older versions read it as a bool
 		Detailed: boolToByte(m.paletteMode == "detailed"),
 		Mirror:   boolToByte(m.mirror),
 	}
@@ -290,7 +308,10 @@ func (m *Model) loadRecording(path string) error {
 	m.videoWidth = int(header.Width)
 	m.videoHeight = int(header.Height)
 	m.fps = int(header.FPS)
-	m.color = byteToBool(header.Color)
+	m.colorStyle = ascii.ColorStyle(header.Color)
+	if m.colorStyle >= ascii.NumColorStyles {
+		m.colorStyle = ascii.ColorForeground
+	}
 	if byteToBool(header.Detailed) {
 		m.paletteMode = "detailed"
 	} else {

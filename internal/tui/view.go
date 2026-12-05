@@ -36,18 +36,18 @@ func (m Model) viewSettings() tea.View {
 	s += titleStyle.Render("--- Settings ---") + "\n\n"
 
 	fpsVal := fmt.Sprintf("%d", m.fps)
-	if m.inputActive && m.cursor == 4 {
+	if m.inputActive && m.cursor == settingFPS {
 		fpsVal = m.textInput.View()
 	}
 
 	ratioVal := fmt.Sprintf("%.2f", m.ratio)
-	if m.inputActive && m.cursor == 5 {
+	if m.inputActive && m.cursor == settingRatio {
 		ratioVal = m.textInput.View()
 	}
 
 	paletteVal := m.getPalette()
 	if m.paletteMode == "custom" {
-		if m.inputActive && m.cursor == 2 {
+		if m.inputActive && m.cursor == settingPalette {
 			paletteVal = m.textInput.View()
 		} else {
 			paletteVal = m.customPalette
@@ -57,6 +57,8 @@ func (m Model) viewSettings() tea.View {
 	type settingType int
 	const (
 		typeToggle settingType = iota
+		typeRenderMode
+		typeColorStyle
 		typePaletteMode
 		typePaletteVal
 		typeValue
@@ -69,9 +71,11 @@ func (m Model) viewSettings() tea.View {
 		toggleVal bool
 		value     string
 	}{
-		{"Color Mode", typeToggle, m.color, ""},
+		{"Render Mode", typeRenderMode, false, ""},
+		{"Color Style", typeColorStyle, false, ""},
 		{"Palette Mode", typePaletteMode, false, ""},
 		{"Palette", typePaletteVal, false, paletteVal},
+		{"Dithering", typeToggle, m.dither, ""},
 		{"Mirror Image", typeToggle, m.mirror, ""},
 		{"Target FPS", typeValue, false, fpsVal},
 		{"Character Aspect Ratio", typeValue, false, ratioVal},
@@ -94,6 +98,10 @@ func (m Model) viewSettings() tea.View {
 		switch item.sType {
 		case typeToggle:
 			s += fmt.Sprintf("%s %s: %s\n", cursor, labelStr, renderToggle(item.toggleVal))
+		case typeRenderMode:
+			s += fmt.Sprintf("%s %s: %s\n", cursor, labelStr, renderChoices(renderModeLabels[:], int(m.renderMode)))
+		case typeColorStyle:
+			s += fmt.Sprintf("%s %s: %s\n", cursor, labelStr, renderChoices(colorStyleLabels[:], int(m.colorStyle)))
 		case typePaletteMode:
 			s += fmt.Sprintf("%s %s: %s\n", cursor, labelStr, renderPaletteMode(m.paletteMode))
 		case typePaletteVal:
@@ -203,14 +211,20 @@ func (m Model) viewCamera() tea.View {
 		}
 	}
 
-	// Calculate the exact height of the ASCII artwork using the same formula as ascii.ConvertRGB24ToASCII
-	targetHeight := int(float64(targetWidth*imgHeight/imgWidth) * safeRatio)
-	if targetHeight <= 0 {
-		targetHeight = 1
-	}
+	// Calculate the exact height of the ASCII artwork the renderer will produce
+	targetHeight := ascii.GridHeight(imgWidth, imgHeight, targetWidth, safeRatio)
 
-	// Pass the loaded frame into the raw RGB24 converter
-	asciiArt, err := ascii.ConvertRGB24ToASCII(m.frameBuffer, imgWidth, imgHeight, targetWidth, m.color, m.getPalette(), m.mirror, m.ratio)
+	// Pass the loaded frame into the raw RGB24 renderer
+	asciiArt, err := m.renderer.Render(m.frameBuffer, imgWidth, imgHeight, ascii.Options{
+		TargetWidth: targetWidth,
+		Ratio:       safeRatio,
+		Mirror:      m.mirror,
+		Palette:     m.getPalette(),
+		Mode:        m.renderMode,
+		Color:       m.colorStyle,
+		Depth:       m.colorDepth,
+		Dither:      m.dither,
+	})
 	if err != nil {
 		asciiArt = errStyle.Render(fmt.Sprintf("Error converting image to ASCII: %v", err))
 	}
@@ -224,12 +238,8 @@ func (m Model) viewCamera() tea.View {
 	}
 
 	// Render dynamic sidebar content using active settings
-	var colorMode string
-	if m.color {
-		colorMode = "COLOR"
-	} else {
-		colorMode = "B&W"
-	}
+	colorMode := colorStyleLabels[m.colorStyle]
+	renderMode := renderModeLabels[m.renderMode]
 
 	var detailMode string
 	switch m.paletteMode {
@@ -263,7 +273,8 @@ func (m Model) viewCamera() tea.View {
 		fmt.Sprintf("Status:     %s", statusStr),
 		fmt.Sprintf("Resolution: %dx%d", m.videoWidth, m.videoHeight),
 		fmt.Sprintf("Target FPS: %s", badgeStyle.Render(fmt.Sprintf(" %d ", m.fps))),
-		fmt.Sprintf("Color Mode: %s", badgeStyle.Render(colorMode)),
+		fmt.Sprintf("Render:     %s", badgeStyle.Render(renderMode)),
+		fmt.Sprintf("Color:      %s", badgeStyle.Render(colorMode)),
 		fmt.Sprintf("Palette:    %s", badgeStyle.Render(detailMode)),
 		"",
 		mutedStyle.Render("Terminal Scale:"),
@@ -303,6 +314,25 @@ func renderToggle(enabled bool) string {
 	}
 	activeMuted := activeToggleStyle.Background(gray).Foreground(fg)
 	return inactiveToggleStyle.Render(" ON ") + activeMuted.Render(" OFF ")
+}
+
+var renderModeLabels = [ascii.NumRenderModes]string{"SHAPE", "EDGES", "CLASSIC", "HALF-BLOCK"}
+var colorStyleLabels = [ascii.NumColorStyles]string{"OFF", "FOREGROUND", "VIVID", "BACKGROUND"}
+
+// renderChoices draws a row of options with the active one highlighted
+func renderChoices(labels []string, active int) string {
+	s := ""
+	for i, label := range labels {
+		if i > 0 {
+			s += " "
+		}
+		if i == active {
+			s += activeToggleStyle.Render(" " + label + " ")
+		} else {
+			s += inactiveToggleStyle.Render(" " + label + " ")
+		}
+	}
+	return s
 }
 
 // renderPaletteMode draws the active/inactive visual palette
