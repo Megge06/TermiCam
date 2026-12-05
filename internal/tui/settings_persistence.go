@@ -10,7 +10,11 @@ import (
 
 // PersistedSettings mirrors the configurable fields in model.go
 type PersistedSettings struct {
+	RenderMode string `json:"render_mode"`
+	ColorStyle string `json:"color_style"`
+	// Color is only read to migrate configs written before color_style existed
 	Color         bool    `json:"color"`
+	Dither        bool    `json:"dither"`
 	PaletteMode   string  `json:"palette_mode"`
 	CustomPalette string  `json:"custom_palette"`
 	Mirror        bool    `json:"mirror"`
@@ -21,8 +25,11 @@ type PersistedSettings struct {
 // DefaultSettings returns the fallback settings if no config file exists.
 func DefaultSettings() PersistedSettings {
 	return PersistedSettings{
+		RenderMode:    ascii.ModeShape.String(),
+		ColorStyle:    ascii.ColorOff.String(),
 		Color:         false,
-		PaletteMode:   "default",
+		Dither:        false,
+		PaletteMode:   "detailed",
 		CustomPalette: ascii.PaletteSimple,
 		Mirror:        false,
 		FPS:           30,
@@ -59,6 +66,17 @@ func LoadSettings() PersistedSettings {
 	var saved PersistedSettings
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return defaults
+	}
+
+	if _, ok := ascii.ParseRenderMode(saved.RenderMode); !ok {
+		saved.RenderMode = defaults.RenderMode
+	}
+	if _, ok := ascii.ParseColorStyle(saved.ColorStyle); !ok {
+		if saved.Color {
+			saved.ColorStyle = ascii.ColorForeground.String()
+		} else {
+			saved.ColorStyle = ascii.ColorOff.String()
+		}
 	}
 
 	if saved.PaletteMode == "" {

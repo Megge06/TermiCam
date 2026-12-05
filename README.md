@@ -200,7 +200,17 @@ Start the app:
 go run ./cmd/termicam
 ```
 
-The app starts on a settings screen. Configure display options (color mode, palette mode—Default, Detailed, or Custom—mirroring, and FPS), proceed to device selection, choose a camera, and press Enter to start the ASCII camera view.
+The app starts on a settings screen. Configure display options, proceed to device selection, choose a camera, and press Enter to start the ASCII camera view.
+
+- **Render Mode:** how characters are picked.
+  - **Shape** (default) picks the character whose shape best matches each cell.
+  - **Edges** draws `| / - \` along outlines on top of the brightness ramp.
+  - **Classic** maps brightness to the palette ramp.
+  - **Half-block** draws two color pixels per cell with `▀`.
+- **Color Style:** Off, Foreground (true cell color), Vivid (cell hue at a raised lightness), or Background (colored cell behind a lighter character). Colors are reduced automatically on terminals without true-color support.
+- **Palette Mode:** Default, Detailed, or Custom. Characters are ordered by how much ink they have, so a custom palette can be typed in any order.
+- **Dithering:** spreads brightness error to neighbouring cells for smoother gradients.
+- **Mirror Image**, **Target FPS** and **Character Aspect Ratio**.
 
 ### Playback Mode
 
@@ -352,3 +362,4 @@ Try lowering the target FPS in the settings screen or use a smaller terminal win
 ## Acknowledgments
 
 - **Algorithm Inspiration:** The core image-to-ASCII conversion logic, character mapping, and 8-bit color scaling in this project were heavily inspired by the fantastic [ascii-image-converter](https://github.com/TheZoraiz/ascii-image-converter) by [Zoraiz Hassan](https://github.com/TheZoraiz).
+- **Shape matching** follows Alex Harri's [ASCII characters are not pixels](https://alexharri.com/blog/ascii-rendering), edge characters follow Acerola's edge-detection ASCII shader, and the half-block mode is inspired by [Chafa](https://github.com/hpjansson/chafa).
